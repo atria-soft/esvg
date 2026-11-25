@@ -106,5 +106,5 @@ Font units are defined by `unitsPerEm` (typically 1000). Key metrics:
 ## Build
 
 ```bash
-JAVA_HOME=/usr/lib/jvm/java-25-openjdk mvn install -pl esvg
+JAVA_HOME=/usr/lib/jvm/java-26-openjdk mvn install -pl esvg
 ```

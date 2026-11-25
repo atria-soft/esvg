@@ -85,5 +85,5 @@ Key methods on `SvgFont`:
 ## Building
 
 ```bash
-JAVA_HOME=/usr/lib/jvm/java-25-openjdk mvn install -pl esvg
+JAVA_HOME=/usr/lib/jvm/java-26-openjdk mvn install -pl esvg
 ```
