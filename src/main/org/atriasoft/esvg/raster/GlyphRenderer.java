@@ -63,12 +63,11 @@ public final class GlyphRenderer {
 			return null;
 		}
 		final float scale = (float) realSize / font.getUnitsPerEm();
-		final Vector2i renderSize = font.calculateWidthRendering(unicodeValue, fontSize);
-		// Extra width for synthetic bold stroke and italic shear
-		final int boldExtra = syntheticBold ? Math.max(1, (int) Math.ceil(fontSize * 0.06f)) : 0;
-		final int italicExtra = syntheticItalic ? (int) Math.ceil(realSize * Math.tan(Math.toRadians(12))) : 0;
-		final int width = Math.max(1, renderSize.x() + boldExtra + italicExtra);
-		final int height = Math.max(1, renderSize.y());
+		final Vector2i size = calculateRasterSize(font, unicodeValue, fontSize, syntheticBold, syntheticItalic);
+		final int width = size.x();
+		final int height = size.y();
+		// Rows under the em box, for the descenders lower than the descent
+		final int extraBottom = font.calculateRasterExtraBottom(fontSize);
 		// Offset for glyphs that extend left of the origin
 		final float leftOverhang = font.getGlyphLeftOverhang(unicodeValue);
 
@@ -77,21 +76,23 @@ public final class GlyphRenderer {
 		g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
 		g2d.setColor(java.awt.Color.WHITE);
 		// Transform from font coordinates to pixel coordinates.
-		// The SVG font path is already Y-down (like screen coords).
-		// descent is negative, so translate(0, -descent) moves the origin down.
+		// The font units (Y up) go to the image rows unflipped: row 0 of the raster is its bottom, the
+		// descent line is row extraBottom (the consumer flips the raster, ewol's ResourceFontSvg does).
+		// descent is negative, so translate(0, -descent) moves the descent line to row 0.
 		//
 		// For italic: apply a shear in pixel space AFTER scale+translate.
 		// shear(+tan12, 0) → px = px + tan12*py:
-		//   At py=0 (top of image = top of glyph): no horizontal shift
-		//   At py=height (bottom): shifts right by tan12*height
-		// This makes the baseline (bottom) extend right while the top stays → top leans right.
-		// The extra width at the bottom is accounted for by italicExtra.
+		//   At py=0 (the descent line): no horizontal shift
+		//   Higher rows (the top of the glyph once flipped) shift right → the top leans right.
+		// The extra width at the top is accounted for by italicExtra.
 		//
 		// AffineTransform concatenation order (last appended = first applied to coords):
 		//   Step 1 (innermost): translate(leftOverhang, -descent)  → move to font origin
 		//   Step 2: scale(scale, scale)                            → font units to pixels
-		//   Step 3 (outermost, if italic): shear                   → lean right
+		//   Step 3 (if italic): shear                              → lean right
+		//   Step 4 (outermost): translate(0, extraBottom)          → room for the low descenders
 		final AffineTransform tx = new AffineTransform();
+		tx.translate(0, extraBottom);
 		if (syntheticItalic) {
 			final double tanVal = Math.tan(Math.toRadians(12));
 			tx.shear(tanVal, 0);
@@ -132,7 +133,8 @@ public final class GlyphRenderer {
 		final int realSize = font.calculateFontRealHeight(fontSize);
 		final float scale = (float) realSize / font.getUnitsPerEm();
 
-		final GlyphRaster result = new GlyphRaster(new Vector2i(Math.max(1, widthOut), realSize));
+		// every glyph raster has this height and the same baseline row: they line up at y = 0
+		final GlyphRaster result = new GlyphRaster(new Vector2i(Math.max(1, widthOut), font.calculateRasterHeight(fontSize)));
 
 		float offsetWriting = 0;
 		int lastValue = 0;
@@ -184,7 +186,10 @@ public final class GlyphRenderer {
 		}
 		final Vector2i renderSize = font.calculateWidthRendering(unicodeValue, fontSize);
 		final int boldExtra = syntheticBold ? Math.max(1, (int) Math.ceil(fontSize * 0.06f)) : 0;
-		final int italicExtra = syntheticItalic ? (int) Math.ceil(realSize * Math.tan(Math.toRadians(12))) : 0;
+		// the shear grows with the height above the descent line: the em box and the rows above it
+		final int italicExtra = syntheticItalic
+				? (int) Math.ceil((realSize + font.calculateRasterExtraTop(fontSize)) * ITALIC_SHEAR)
+				: 0;
 		final int width = Math.max(1, renderSize.x() + boldExtra + italicExtra);
 		final int height = Math.max(1, renderSize.y());
 		return new Vector2i(width, height);

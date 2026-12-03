@@ -77,7 +77,8 @@ public class SvgFont {
 
 	// -- Font metadata (package-private for SvgFontLoader) --
 	int ascent = 800;
-	int[] bbox = { -879, -545, 1767, 934 };
+	/** Bounding box of all the glyphs (xMin yMin xMax yMax), null when the font-face declares none. */
+	int[] bbox = null;
 	int capHeight = 662;
 	int descent = -200;
 	String fontFamily = "unknown";
@@ -93,6 +94,8 @@ public class SvgFont {
 	Pair<Integer, Integer> unicodeRange = new Pair<>(0x0020, 0x1F093);
 	int unitsPerEm = 1000;
 	int xHeight = 450;
+	/** Lowest and highest point of the glyphs in font units, measured on first use when no bbox is declared. */
+	private volatile int[] glyphsVerticalBounds = null;
 
 	/** Package-private constructor — use {@link #load(Uri)} to create instances. */
 	SvgFont() {}
@@ -133,14 +136,57 @@ public class SvgFont {
 	}
 
 	/**
-	 * Get the rendering offset for proper baseline positioning.
+	 * Get the rendering offset for proper baseline positioning: the height of the glyph raster above the
+	 * baseline. It counts the rows the raster has above the em box ({@link #calculateRasterExtraTop(int)}),
+	 * so that a glyph lands on the same baseline whatever room its raster keeps for the accents.
 	 * @param fontSize the font size
 	 * @return the offset vector to apply
 	 */
 	public Vector2f calculateRenderOffset(final int fontSize) {
 		final int realSize = calculateFontRealHeight(fontSize);
-		final float deltaY = realSize * this.ascent / this.unitsPerEm;
+		final float deltaY = realSize * this.ascent / this.unitsPerEm + calculateRasterExtraTop(fontSize);
 		return new Vector2f(0, deltaY);
+	}
+
+	/**
+	 * Rows of pixels a glyph raster has above the em box (above {@code descent + unitsPerEm}): room for the
+	 * parts of the glyphs higher than the ascent, the accents of the capitals (É reaches 890 in FreeSerif,
+	 * whose ascent is 800). Whole pixels, so the glyph keeps the place it has in the em box to the subpixel.
+	 * @param fontSize the font size
+	 * @return the number of rows, 0 when no glyph goes higher than the em box
+	 */
+	public int calculateRasterExtraTop(final int fontSize) {
+		return ceilPixels(getGlyphsMaxY() - (this.descent + this.unitsPerEm), fontSize);
+	}
+
+	/**
+	 * Rows of pixels a glyph raster has under the em box (under {@code descent}): room for the descenders
+	 * lower than the descent.
+	 * @param fontSize the font size
+	 * @return the number of rows, 0 when no glyph goes lower than the em box
+	 */
+	public int calculateRasterExtraBottom(final int fontSize) {
+		return ceilPixels(this.descent - getGlyphsMinY(), fontSize);
+	}
+
+	/**
+	 * Height in pixels of every glyph raster: the em box ({@link #calculateFontRealHeight(int)}) and the rows
+	 * above and under it that the highest and the lowest glyph of the font need.
+	 * @param fontSize the font size
+	 * @return the height of a glyph raster in pixels
+	 */
+	public int calculateRasterHeight(final int fontSize) {
+		return calculateFontRealHeight(fontSize) + calculateRasterExtraTop(fontSize) + calculateRasterExtraBottom(fontSize);
+	}
+
+	/** Pixels, rounded up, that a distance in font units takes at a font size (0 for a distance under 0). */
+	private int ceilPixels(final int fontUnits, final int fontSize) {
+		if (fontUnits <= 0) {
+			return 0;
+		}
+		final int realSize = calculateFontRealHeight(fontSize);
+		// integers: 250 units at 16 px per 1000 are 4 px, not the 4.0000002 of a float product rounded up to 5
+		return (fontUnits * realSize + this.unitsPerEm - 1) / this.unitsPerEm;
 	}
 
 	/**
@@ -232,15 +278,17 @@ public class SvgFont {
 	 * <p>
 	 * Unlike {@link #calculateWidth(int, int)} which returns the advance width,
 	 * this method returns the actual rendered size needed to fully display the glyph
-	 * without clipping.
+	 * without clipping. The height is the one of every raster of the font,
+	 * {@link #calculateRasterHeight(int)}: the accents above the ascent included.
 	 * @param unicodeValue the character code point
 	 * @param fontSize the font size
 	 * @return the rendering size in pixels
 	 */
 	public Vector2i calculateWidthRendering(final Integer unicodeValue, final int fontSize) {
+		final int rasterHeight = calculateRasterHeight(fontSize);
 		final Glyph glyph = getGlyph(unicodeValue);
 		if (glyph == null) {
-			return new Vector2i(0, calculateFontRealHeight(fontSize));
+			return new Vector2i(0, rasterHeight);
 		}
 		final int realSize = calculateFontRealHeight(fontSize);
 		final float scale = (float) realSize / (float) this.unitsPerEm;
@@ -251,9 +299,9 @@ public class SvgFont {
 			final double minX = Math.min(0, bounds.getMinX());
 			final double maxX = Math.max(glyph.getHorizAdvX(), bounds.getMaxX());
 			final int shapeWidth = (int) Math.ceil((maxX - minX) * scale);
-			return new Vector2i(Math.max(1, shapeWidth), realSize);
+			return new Vector2i(Math.max(1, shapeWidth), rasterHeight);
 		}
-		return new Vector2i(calculateWidth(unicodeValue, fontSize), realSize);
+		return new Vector2i(calculateWidth(unicodeValue, fontSize), rasterHeight);
 	}
 
 	/**
@@ -324,6 +372,58 @@ public class SvgFont {
 	/** Maximum depth below baseline (in font units, typically negative). */
 	public int getDescent() {
 		return this.descent;
+	}
+
+	/**
+	 * Highest point of the glyphs above the baseline (in font units), never under the em box: the yMax of the
+	 * font-face {@code bbox}, else measured on the glyphs. Higher than {@link #getAscent()} in most fonts: the
+	 * ascent leaves the accents of the capitals out.
+	 * @return the highest point of the font
+	 */
+	public int getGlyphsMaxY() {
+		return Math.max(this.descent + this.unitsPerEm, getGlyphsVerticalBounds()[1]);
+	}
+
+	/**
+	 * Lowest point of the glyphs (in font units, negative under the baseline), never above the descent: the
+	 * yMin of the font-face {@code bbox}, else measured on the glyphs.
+	 * @return the lowest point of the font
+	 */
+	public int getGlyphsMinY() {
+		return Math.min(this.descent, getGlyphsVerticalBounds()[0]);
+	}
+
+	/** The {yMin, yMax} of the glyphs: the declared bbox, else the bounds of all the glyph shapes (once). */
+	private int[] getGlyphsVerticalBounds() {
+		int[] bounds = this.glyphsVerticalBounds;
+		if (bounds != null) {
+			return bounds;
+		}
+		synchronized (this) {
+			bounds = this.glyphsVerticalBounds;
+			if (bounds == null) {
+				bounds = measureGlyphsVerticalBounds();
+				this.glyphsVerticalBounds = bounds;
+			}
+		}
+		return bounds;
+	}
+
+	private int[] measureGlyphsVerticalBounds() {
+		if (this.bbox != null && this.bbox.length == 4) {
+			return new int[] { this.bbox[1], this.bbox[3] };
+		}
+		double minY = this.descent;
+		double maxY = this.descent + this.unitsPerEm;
+		for (final Glyph glyph : this.glyphs.values()) {
+			final Shape shape = glyph.getShape();
+			if (shape == null || shape.getBounds2D().isEmpty()) {
+				continue;
+			}
+			minY = Math.min(minY, shape.getBounds2D().getMinY());
+			maxY = Math.max(maxY, shape.getBounds2D().getMaxY());
+		}
+		return new int[] { (int) Math.floor(minY), (int) Math.ceil(maxY) };
 	}
 
 	/** Default horizontal advance width (in font units). */

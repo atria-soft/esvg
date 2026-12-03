@@ -96,6 +96,13 @@ Font units are defined by `unitsPerEm` (typically 1000). Key metrics:
 `calculateFontRealHeight(fontSize)` = `fontSize * unitsPerEm / capHeight`
 `calculateScaleFactor(fontSize)` = `realHeight / unitsPerEm`
 
+A glyph raster is taller than the em box `[descent, descent + unitsPerEm]`: the accents of the capitals (É reaches
+890 in FreeSerif) and some descenders go past it. `calculateRasterExtraTop`/`calculateRasterExtraBottom` give the
+whole rows added above and below it, from the font-face `bbox` or, without one, the bounds of the glyph shapes
+(`getGlyphsMaxY`/`getGlyphsMinY`); `calculateRasterHeight` is the height of every glyph and string raster.
+`calculateRenderOffset(fontSize).y()` is the top of the raster above the baseline, these rows included. A font whose
+glyphs stay in the em box (FreeMono) keeps rasters of `calculateFontRealHeight` rows.
+
 ## Pitfalls
 
 1. **`@JsonMerge` is required on DTO lists** — without it, Jackson only keeps the last `<glyph>` element instead of collecting all of them. This is because `<glyph>` and `<hkern>` are interlaced (not wrapped).
