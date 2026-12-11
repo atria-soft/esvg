@@ -113,5 +113,5 @@ glyphs stay in the em box (FreeMono) keeps rasters of `calculateFontRealHeight` 
 ## Build
 
 ```bash
-JAVA_HOME=/usr/lib/jvm/java-26-openjdk mvn install -pl esvg
+. .island/manifest/java-home.sh && /usr/bin/mvn install -pl esvg
 ```
