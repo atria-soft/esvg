@@ -3,7 +3,7 @@
 	<modelVersion>4.0.0</modelVersion>
 	<groupId>org.atriasoft</groupId>
 	<artifactId>esvg</artifactId>
-	<version>0.1.0-SNAPSHOT</version>
+	<version>0.1.0</version>
 	<licenses>
 		<license>
 			<name>Mozilla Public License 2.0</name>
@@ -25,7 +25,7 @@
 		<dependency>
 			<groupId>org.atriasoft</groupId>
 			<artifactId>etk</artifactId>
-			<version>0.1.0-SNAPSHOT</version>
+			<version>0.1.0</version>
 		</dependency>
 		<!-- Batik SVG path parser for font glyph rendering -->
 		<dependency>
